@@ -3,6 +3,7 @@
 import { formatMoney, minorToDecimalString } from "@paypure/domain";
 import { useState } from "react";
 import { recordPayment, sendInvoice, voidInvoice } from "@/app/actions/invoices";
+import { newId } from "@/lib/id";
 import { Submit } from "./submit";
 import { ActionForm, FieldError } from "./toaster";
 import { CloseButton } from "./url-dialog";
@@ -26,8 +27,8 @@ export interface EmailPreview {
  * dialog opens, means a double submit sends once (08 §7.2).
  */
 export function SendForm({ invoiceId, clientId, preview, isFirst, changeSummary, today }: { invoiceId: string; clientId: string; preview: EmailPreview; isFirst: boolean; changeSummary?: string; today: string }) {
-  const [key] = useState(() => crypto.randomUUID());
-  const [testKey] = useState(() => crypto.randomUUID());
+  const [key] = useState(newId);
+  const [testKey] = useState(newId);
   const [to, setTo] = useState(preview.to.join(", "));
   const [subject, setSubject] = useState(preview.subject);
   const [message, setMessage] = useState(preview.message);
