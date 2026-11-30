@@ -176,9 +176,11 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
                     <Link href="?send=invoice" className="menu-item" scroll={false}>
                       Resend
                     </Link>
-                    <Link href="?send=reminder" className="menu-item" scroll={false}>
-                      Send reminder
-                    </Link>
+                    {inv.display.key === "overdue" && (
+                      <Link href="?send=reminder" className="menu-item" scroll={false}>
+                        Send reminder
+                      </Link>
+                    )}
                     <Link href="?pay=refund" className="menu-item" scroll={false}>
                       Record refund
                     </Link>
