@@ -1,14 +1,17 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { type ActionState, run, str } from "@/lib/action";
 import { api, SESSION_COOKIE } from "@/server/api";
 
 async function setSession(token: string) {
+  // Secure only behind an https proxy (it sends x-forwarded-proto). Browsers drop Secure cookies
+  // set by a plain http origin (e.g. http://192.168.1.60:3000 on the LAN), so login never sticks.
+  const proto = (await headers()).get("x-forwarded-proto")?.split(",")[0]?.trim();
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: proto === "https",
     sameSite: "lax",
     path: "/",
     maxAge: 30 * 86400,

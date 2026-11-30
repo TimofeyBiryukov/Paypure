@@ -1,7 +1,7 @@
 import { formatHoursMinutes } from "@paypure/domain";
 import Link from "next/link";
 import { ClientBadge, Empty, Money, MoneyList, PageHeader, Tabs } from "@/components/ui";
-import { api, getMe } from "@/server/api";
+import { api, requireMe } from "@/server/api";
 
 export const metadata = { title: "Clients" };
 
@@ -22,7 +22,7 @@ type M = { currency: string; minor: number };
 
 /** Clients (S5): every client and its money position. */
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ archived?: string; q?: string }> }) {
-  const me = (await getMe())!;
+  const me = await requireMe();
   const { archived, q = "" } = await searchParams;
   const showArchived = archived === "1";
   const data = await api<{ clients: ClientRow[]; totals?: { unbilled: M[]; outstanding: M[]; overdue: M[] } }>(

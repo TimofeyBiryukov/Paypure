@@ -1,9 +1,9 @@
 import { SettingsNav } from "@/components/settings-client";
-import { getMe } from "@/server/api";
+import { requireMe } from "@/server/api";
 
 /** Settings (S16): same shell, left sub-nav inside the content; a list on mobile. */
 export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
-  const me = (await getMe())!;
+  const me = await requireMe();
   return (
     <div>
       <h1 className="t-title-1 mb-6">Settings</h1>

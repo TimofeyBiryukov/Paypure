@@ -2,13 +2,13 @@ import { todayIn } from "@paypure/domain";
 import { redirect } from "next/navigation";
 import { Builder, type BuilderData } from "@/components/builder";
 import { ClientBadge, PageHeader } from "@/components/ui";
-import { api, getMe } from "@/server/api";
+import { api, requireMe } from "@/server/api";
 
 export const metadata = { title: "New invoice" };
 
 /** Invoice builder (S9): turn unbilled work into a correct draft in under a minute. */
 export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ client?: string; project?: string }> }) {
-  const me = (await getMe())!;
+  const me = await requireMe();
   if (!me.isAdmin) redirect("/");
   const sp = await searchParams;
   if (!sp.client) redirect("/invoices");

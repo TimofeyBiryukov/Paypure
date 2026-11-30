@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { AutoSelect } from "@/components/auto-submit";
 import { ClientBadge, Empty, MoneyList, PageHeader, Stat, StatusChip } from "@/components/ui";
 import type { Catalog } from "@/lib/types";
-import { api, getMe } from "@/server/api";
+import { api, requireMe } from "@/server/api";
 
 export const metadata = { title: "Invoices" };
 
@@ -43,7 +43,7 @@ function due(d: string | null, today: string, status: string) {
 
 /** Invoices (S10): a sortable table with due date, balance and status chip. */
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ tab?: string; client?: string; void?: string; sort?: string }> }) {
-  const me = (await getMe())!;
+  const me = await requireMe();
   if (!me.isAdmin) redirect("/");
   const sp = await searchParams;
   const tab = sp.tab ?? "outstanding";

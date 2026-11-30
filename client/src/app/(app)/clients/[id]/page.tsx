@@ -13,7 +13,7 @@ import { ColourPicker, CurrencySelect, Field, moneyValue } from "@/components/ca
 import { Submit } from "@/components/submit";
 import { ActionForm } from "@/components/toaster";
 import { ClientBadge, Empty, Money, PageHeader, Progress, Stat, StatStrip, StatusChip, Tabs } from "@/components/ui";
-import { api, ApiError, getMe } from "@/server/api";
+import { api, ApiError, requireMe } from "@/server/api";
 
 interface Project {
   id: string;
@@ -87,7 +87,7 @@ export default async function ClientPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const me = (await getMe())!;
+  const me = await requireMe();
   const { id } = await params;
   const { tab: tabQ } = await searchParams;
   let c: ClientData;

@@ -3,7 +3,7 @@ import { deactivateMember, inviteMember } from "@/app/actions/settings";
 import { InviteResult } from "@/components/settings-client";
 import { Submit } from "@/components/submit";
 import { ActionForm, FieldError } from "@/components/toaster";
-import { api, getMe } from "@/server/api";
+import { api, requireMe } from "@/server/api";
 
 export const metadata = { title: "Members" };
 
@@ -16,7 +16,7 @@ interface MemberRow {
 }
 
 export default async function MembersPage() {
-  const me = (await getMe())!;
+  const me = await requireMe();
   if (!me.isAdmin) redirect("/settings/profile");
   const members = await api<MemberRow[]>("/v1/settings/members");
   return (

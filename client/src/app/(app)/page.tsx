@@ -3,7 +3,7 @@ import Link from "next/link";
 import { EntryLine } from "@/components/entry-line";
 import { ClientBadge, Empty, MoneyList, Stat, StatusChip } from "@/components/ui";
 import { computeGaps, type EntryRow } from "@/lib/time";
-import { api, getMe } from "@/server/api";
+import { api, requireMe } from "@/server/api";
 
 export const metadata = { title: "Home" };
 
@@ -26,7 +26,7 @@ interface HomeData {
 
 /** Home (S1): answers "what should I do now?" for both personas. */
 export default async function HomePage() {
-  const me = (await getMe())!;
+  const me = await requireMe();
   const tz = me.tz;
   const today = todayIn(tz);
   const [home, entries] = await Promise.all([
