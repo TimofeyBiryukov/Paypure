@@ -70,8 +70,10 @@ Changing `vault_app_db_password` takes effect on the next deploy (the role passw
 every run). `vault_postgres_password` is only read when the volume is first created. To change it
 later, `ALTER ROLE paypure` first.
 
-Email is real Gmail SMTP, but `MAIL_REDIRECT_TO` (in `vars.yml`) sends every email to you. Remove
-it from `vars.yml` and redeploy once you want clients to receive them.
+Email is real Gmail SMTP and goes to the clients' real addresses (since 2026-11-30). To route
+every email to one address instead (e.g. while testing), set `mail_redirect_to: <address>` in
+`vars.yml` and run `ansible-playbook deploy.yml --tags config,up`. The original recipients go in an
+`X-Original-To` header.
 
 ## Backups
 

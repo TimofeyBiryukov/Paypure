@@ -17,8 +17,7 @@ mail_transport: smtp
 smtp_url: smtps://smtp.gmail.com:465
 smtp_user: timofeybiryukov@gmail.com
 mail_from: timofeybiryukov@gmail.com
-# Safety net: every email goes here instead of to the client.
-mail_redirect_to: timofeybiryukov@gmail.com
+# Unset: email goes to the real recipients. Set mail_redirect_to: <address> to send all mail there instead.
 
 # The account the verify step expects to find after seeding.
 expected_admin_email: timofeybiryukov@gmail.com
