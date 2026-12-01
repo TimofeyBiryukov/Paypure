@@ -3,7 +3,8 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@ne
 import nodemailer, { type Transporter } from "nodemailer";
 import pino from "pino";
 import { env } from "../env";
-import { PrismaService } from "../prisma.service";
+import type { OutboundEmail } from "../generated/prisma/client";
+import { PrismaService, type Tx } from "../prisma.service";
 import { EventsService } from "./events";
 import { PdfService } from "./pdf";
 
@@ -96,102 +97,154 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   private async deliverPending() {
+    await this.failStuckSends();
     const ids = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM outbound_emails WHERE status IN ('queued', 'waiting_for_pdf')
       ORDER BY queued_at LIMIT 5`;
     for (const { id } of ids) await this.deliver(id);
   }
 
+  /**
+   * A row left in `sending` means the process died mid-send, so the mail may have gone out.
+   * Never resend it automatically: fail it, and a person can check their Sent folder and retry.
+   */
+  private async failStuckSends() {
+    const stuck = await this.prisma.$queryRaw<{ id: string; invoice_id: string | null }[]>`
+      UPDATE outbound_emails SET status = 'failed',
+        last_error = 'Interrupted while sending. It may have been delivered; check before retrying.'
+      WHERE status = 'sending' AND claimed_at < now() - interval '10 minutes'
+      RETURNING id, invoice_id`;
+    for (const e of stuck) {
+      if (!e.invoice_id) continue;
+      await this.prisma.invoiceActivity.create({
+        data: { invoiceId: e.invoice_id, kind: "email_failed", actor: "system", data: { emailId: e.id, error: "Interrupted while sending" } },
+      });
+    }
+  }
+
+  /**
+   * Delivery is at most once. The row is claimed (`sending`, attempts + 1) in a short transaction
+   * that commits before any slow work; the PDF render and SMTP call run outside it. A slow send
+   * used to outlive the transaction timeout, roll back `sent`, and go out again on every tick.
+   */
   private async deliver(id: string) {
-    await this.prisma.$transaction(async (tx) => {
+    const email = await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM outbound_emails WHERE id = ${id}::uuid AND status IN ('queued', 'waiting_for_pdf')
         FOR UPDATE SKIP LOCKED`;
-      if (!locked.length) return;
+      if (!locked.length) return null;
       const email = await tx.outboundEmail.findUniqueOrThrow({ where: { id } });
-      const attachments: { name: string; bytes: number; sha256: string }[] = [];
-      const files: { filename: string; content: Buffer; contentType: string }[] = [];
-      const needsPdf = ["invoice", "correction", "reminder", "test"].includes(email.kind) && email.versionId;
-      try {
-        if (needsPdf && email.versionId) {
-          const version = await tx.invoiceVersion.findUniqueOrThrow({
-            where: { id: email.versionId },
-            include: { invoice: { select: { number: true } }, file: { select: { sha256: true, bytes: true, pdf: true } } },
+      if (needsPdf(email) && email.versionId && email.kind !== "test") {
+        const file = await tx.invoiceFile.findUnique({ where: { versionId: email.versionId }, select: { versionId: true } });
+        if (!file) {
+          // Wait for invoice.render (state waiting_for_pdf).
+          const attempts = email.attempts + 1;
+          const failed = attempts >= MAX_ATTEMPTS * 6;
+          await tx.outboundEmail.update({
+            where: { id },
+            data: { status: failed ? "failed" : "waiting_for_pdf", attempts, lastError: failed ? "PDF was not rendered" : "Waiting for the PDF" },
           });
-          let file = version.file;
-          if (email.kind === "test") {
-            const bytes = await this.pdf.renderVersion(email.versionId, { watermark: true });
-            file = { sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length, pdf: new Uint8Array(bytes) };
-          } else if (!file) {
-            // Wait for invoice.render (state waiting_for_pdf).
-            await tx.outboundEmail.update({
-              where: { id },
-              data: { status: "waiting_for_pdf", attempts: { increment: 1 }, lastError: "Waiting for the PDF" },
-            });
-            if (email.attempts + 1 >= MAX_ATTEMPTS * 6) throw new Error("PDF was not rendered");
-            return;
-          }
-          const name = `${version.invoice.number ?? "draft"}${version.rev > 1 ? `-rev${version.rev}` : ""}.pdf`;
-          attachments.push({ name, bytes: file.bytes, sha256: file.sha256 });
-          files.push({ filename: name, content: Buffer.from(file.pdf), contentType: "application/pdf" });
+          if (failed) await this.recordFailure(tx, email, "PDF was not rendered");
+          else if (email.invoiceId) await this.events.emit(tx, { ws: email.workspaceId, topic: "invoice", action: "email", entity: email.invoiceId });
+          return null;
         }
-        const messageId = `<${email.id}@paypure>`;
-        if (env.MAIL_TRANSPORT === "log") {
-          mailLog.info(
-            {
-              email_id: email.id,
-              kind: email.kind,
-              invoice: email.invoiceId,
-              version: email.versionId,
-              message_id: messageId,
-              from: email.from,
-              reply_to: email.replyTo,
-              to: email.to,
-              cc: email.cc,
-              subject: email.subject,
-              text: email.textBody,
-              html: email.htmlBody,
-              attachments,
-            },
-            "email delivered (log transport)",
-          );
-        } else if (this.smtp) {
-          const redirect = env.MAIL_REDIRECT_TO;
-          const info = await this.smtp.sendMail({
-            messageId,
+      }
+      return tx.outboundEmail.update({ where: { id }, data: { status: "sending", attempts: { increment: 1 }, claimedAt: new Date() } });
+    });
+    if (!email) return;
+
+    const attachments: { name: string; bytes: number; sha256: string }[] = [];
+    const files: { filename: string; content: Buffer; contentType: string }[] = [];
+    const messageId = `<${email.id}@paypure>`;
+    // Set once the SMTP server may have the message: from then on a failure is never retried.
+    let handedOff = false;
+    try {
+      if (needsPdf(email) && email.versionId) {
+        const version = await this.prisma.invoiceVersion.findUniqueOrThrow({
+          where: { id: email.versionId },
+          include: { invoice: { select: { number: true } }, file: { select: { sha256: true, bytes: true, pdf: true } } },
+        });
+        let file = version.file;
+        if (email.kind === "test") {
+          const bytes = await this.pdf.renderVersion(email.versionId, { watermark: true });
+          file = { sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length, pdf: new Uint8Array(bytes) };
+        }
+        if (!file) throw new Error("PDF was not rendered");
+        const name = `${version.invoice.number ?? "draft"}${version.rev > 1 ? `-rev${version.rev}` : ""}.pdf`;
+        attachments.push({ name, bytes: file.bytes, sha256: file.sha256 });
+        files.push({ filename: name, content: Buffer.from(file.pdf), contentType: "application/pdf" });
+      }
+      if (env.MAIL_TRANSPORT === "log") {
+        mailLog.info(
+          {
+            email_id: email.id,
+            kind: email.kind,
+            invoice: email.invoiceId,
+            version: email.versionId,
+            message_id: messageId,
             from: email.from,
-            replyTo: email.replyTo || undefined,
-            to: redirect ? [redirect] : email.to,
-            cc: redirect ? [] : email.cc,
+            reply_to: email.replyTo,
+            to: email.to,
+            cc: email.cc,
             subject: email.subject,
             text: email.textBody,
             html: email.htmlBody,
-            attachments: files,
-            headers: redirect ? { "X-Original-To": [...email.to, ...email.cc].join(", ") } : {},
-          });
-          if (info.rejected?.length) throw new Error(`Rejected by the server: ${info.rejected.join(", ")}`);
-          mailLog.info({ email_id: email.id, kind: email.kind, to: redirect ?? email.to, response: info.response }, "email delivered (smtp)");
-        }
+            attachments,
+          },
+          "email delivered (log transport)",
+        );
+      } else if (this.smtp) {
+        const redirect = env.MAIL_REDIRECT_TO;
+        handedOff = true;
+        const info = await this.smtp.sendMail({
+          messageId,
+          from: email.from,
+          replyTo: email.replyTo || undefined,
+          to: redirect ? [redirect] : email.to,
+          cc: redirect ? [] : email.cc,
+          subject: email.subject,
+          text: email.textBody,
+          html: email.htmlBody,
+          attachments: files,
+          headers: redirect ? { "X-Original-To": [...email.to, ...email.cc].join(", ") } : {},
+        });
+        if (info.rejected?.length) throw new Error(`Rejected by the server: ${info.rejected.join(", ")}`);
+        mailLog.info({ email_id: email.id, kind: email.kind, to: redirect ?? email.to, response: info.response }, "email delivered (smtp)");
+      }
+    } catch (e) {
+      // Retry only when the message certainly never reached the server: before the SMTP call,
+      // or when the connection could not be opened at all.
+      const code = (e as { code?: string }).code;
+      const safeToRetry = !handedOff || code === "ECONNECTION" || code === "EDNS";
+      const failed = !safeToRetry || email.attempts >= MAX_ATTEMPTS || String(e).includes("PDF was not rendered");
+      await this.prisma.$transaction(async (tx) => {
         await tx.outboundEmail.update({
           where: { id },
-          data: { status: "sent", sentAt: new Date(), transport: env.MAIL_TRANSPORT, messageId, attachments, lastError: null },
+          data: { status: failed ? "failed" : "queued", lastError: String(e).slice(0, 500) },
         });
-      } catch (e) {
-        const attempts = email.attempts + 1;
-        const failed = attempts >= MAX_ATTEMPTS || String(e).includes("PDF was not rendered");
-        await tx.outboundEmail.update({
-          where: { id },
-          data: { status: failed ? "failed" : "queued", attempts, lastError: String(e).slice(0, 500) },
-        });
-        if (failed && email.invoiceId) {
-          await tx.invoiceActivity.create({
-            data: { invoiceId: email.invoiceId, kind: "email_failed", actor: "system", data: { emailId: id, error: String(e).slice(0, 200) } },
-          });
-        }
-      }
-      if (email.invoiceId) {
-        await this.events.emit(tx, { ws: email.workspaceId, topic: "invoice", action: "email", entity: email.invoiceId });
-      }
+        if (failed) await this.recordFailure(tx, email, String(e));
+        else if (email.invoiceId) await this.events.emit(tx, { ws: email.workspaceId, topic: "invoice", action: "email", entity: email.invoiceId });
+      });
+      return;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.outboundEmail.update({
+        where: { id },
+        data: { status: "sent", sentAt: new Date(), transport: env.MAIL_TRANSPORT, messageId, attachments, lastError: null },
+      });
+      if (email.invoiceId) await this.events.emit(tx, { ws: email.workspaceId, topic: "invoice", action: "email", entity: email.invoiceId });
     });
   }
+
+  private async recordFailure(tx: Tx, email: OutboundEmail, error: string) {
+    if (!email.invoiceId) return;
+    await tx.invoiceActivity.create({
+      data: { invoiceId: email.invoiceId, kind: "email_failed", actor: "system", data: { emailId: email.id, error: error.slice(0, 200) } },
+    });
+    await this.events.emit(tx, { ws: email.workspaceId, topic: "invoice", action: "email", entity: email.invoiceId });
+  }
+}
+
+function needsPdf(email: OutboundEmail) {
+  return ["invoice", "correction", "reminder", "test"].includes(email.kind) && !!email.versionId;
 }

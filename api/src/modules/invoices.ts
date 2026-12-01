@@ -687,8 +687,9 @@ export class InvoicesController {
         idempotencyKey: input.idempotencyKey,
         to: [ctx.member.email],
         cc: [],
-        subject: `[Test] ${input.subject}`,
-        text: input.message,
+        // The real send fills {{number}} when it assigns one; a test has none yet.
+        subject: `[Test] ${fillTemplate(input.subject, { number: inv.number ?? "DRAFT" }).text}`,
+        text: fillTemplate(input.message, { number: inv.number ?? "DRAFT" }).text,
       });
       return { ok: true, to: [ctx.member.email], number: inv.number };
     });

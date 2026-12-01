@@ -87,6 +87,7 @@ enum PaymentKind {
 enum EmailStatus {
   queued
   waiting_for_pdf
+  sending
   sent
   failed
 }
@@ -564,6 +565,7 @@ model OutboundEmail {
   transport      String?
   messageId      String?     @map("message_id")
   queuedAt       DateTime    @default(now()) @map("queued_at") @db.Timestamptz
+  claimedAt      DateTime?   @map("claimed_at") @db.Timestamptz
   sentAt         DateTime?   @map("sent_at") @db.Timestamptz
   createdBy      String?     @map("created_by") @db.Uuid
   invoice        Invoice?    @relation(fields: [invoiceId], references: [id])

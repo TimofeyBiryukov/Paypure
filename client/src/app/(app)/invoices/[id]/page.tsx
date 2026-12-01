@@ -406,7 +406,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
                   {email && (
                     <details className="mt-1 ml-4">
                       <summary className="cursor-pointer text-accent">
-                        {email.status === "sent" ? "Sent" : email.status === "failed" ? "Failed" : email.status === "waiting_for_pdf" ? "Waiting for PDF" : "Queued"} · view email
+                        {email.status === "sent" ? "Sent" : email.status === "failed" ? "Failed" : email.status === "waiting_for_pdf" ? "Waiting for PDF" : email.status === "sending" ? "Sending" : "Queued"} · view email
                       </summary>
                       <div className="mt-2 p-3 bg-sunken rounded-md space-y-1">
                         <div>
