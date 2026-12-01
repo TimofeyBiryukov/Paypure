@@ -2,14 +2,14 @@ import { updateProfile } from "@/app/actions/settings";
 import { Field, timeZones } from "@/components/settings-fields";
 import { Submit } from "@/components/submit";
 import { ActionForm, FieldError } from "@/components/toaster";
-import { getMe } from "@/server/api";
+import { requireMe } from "@/server/api";
 
 export const metadata = { title: "Profile" };
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export default async function ProfilePage() {
-  const me = (await getMe())!;
+  const me = await requireMe();
   const m = me.member;
   return (
     <section className="card p-6">

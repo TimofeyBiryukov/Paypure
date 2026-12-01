@@ -24,7 +24,7 @@ import { Submit } from "@/components/submit";
 import { ActionForm } from "@/components/toaster";
 import { ClientBadge, PageHeader, StatusChip } from "@/components/ui";
 import { UrlDialog } from "@/components/url-dialog";
-import { api, ApiError, getMe } from "@/server/api";
+import { api, ApiError, requireMe } from "@/server/api";
 
 export const metadata = { title: "Invoice" };
 
@@ -81,7 +81,7 @@ function when(iso: string) {
 
 /** Invoice (S11): one route, edit mode for drafts and corrections, view mode once sent. */
 export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ send?: string; pay?: string; void?: string; copied?: string; email?: string }> }) {
-  const me = (await getMe())!;
+  const me = await requireMe();
   if (!me.isAdmin) redirect("/");
   const { id } = await params;
   const sp = await searchParams;
@@ -176,9 +176,11 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
                     <Link href="?send=invoice" className="menu-item" scroll={false}>
                       Resend
                     </Link>
-                    <Link href="?send=reminder" className="menu-item" scroll={false}>
-                      Send reminder
-                    </Link>
+                    {inv.display.key === "overdue" && (
+                      <Link href="?send=reminder" className="menu-item" scroll={false}>
+                        Send reminder
+                      </Link>
+                    )}
                     <Link href="?pay=refund" className="menu-item" scroll={false}>
                       Record refund
                     </Link>

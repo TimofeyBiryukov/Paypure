@@ -4,13 +4,13 @@ import { ColourPicker, CurrencySelect, Field } from "@/components/catalog-fields
 import { Submit } from "@/components/submit";
 import { ActionForm } from "@/components/toaster";
 import { PageHeader } from "@/components/ui";
-import { getMe } from "@/server/api";
+import { requireMe } from "@/server/api";
 
 export const metadata = { title: "New client" };
 
 /** New client (S6). */
 export default async function NewClientPage() {
-  const me = (await getMe())!;
+  const me = await requireMe();
   if (!me.isAdmin) redirect("/clients");
   return (
     <div className="max-w-[640px]">

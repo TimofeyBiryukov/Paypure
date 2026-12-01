@@ -56,6 +56,13 @@ import { PdfService } from "./pdf";
 
 type EmailKind = "invoice" | "correction" | "reminder" | "thank_you";
 
+/** Refuse an email that still has template variables in it. `{{number}}` is fine on a first send: it's filled in then. */
+function assertNoPlaceholders(subject: string, message: string, opts: { allowNumber: boolean }) {
+  let text = subject + message;
+  if (opts.allowNumber) text = text.replace(/\{\{\s*number\s*\}\}/g, "");
+  if (/\{\{\s*[a-z_]+\s*\}\}/.test(text)) throw invalid("Fill in the highlighted template variables before sending.");
+}
+
 @AdminOnly()
 @Controller("v1/invoices")
 export class InvoicesController {
@@ -596,9 +603,7 @@ export class InvoicesController {
     if (v.lines.length === 0) throw invalid("Add at least one line before sending.");
     const isFirst = inv.status === "draft";
     if (!isFirst && !opts.changeSummary?.trim()) throw invalid("Say what changed in this correction.", { fields: { changeSummary: "Required" } });
-    if (opts.send && /\{\{\s*[a-z_]+\s*\}\}/.test((opts.send.subject + opts.send.message).replace(/\{\{\s*number\s*\}\}/g, ""))) {
-      throw invalid("Fill in the highlighted template variables before sending.");
-    }
+    if (opts.send) assertNoPlaceholders(opts.send.subject, opts.send.message, { allowNumber: true });
     let number = inv.number;
     let numberFields = {};
     const extra: Record<string, unknown> = {};
@@ -654,6 +659,7 @@ export class InvoicesController {
   }
 
   private async resend(tx: Tx, ctx: Ctx, invoiceId: string, input: { idempotencyKey: string; to: string[]; cc: string[]; subject: string; message: string }) {
+    assertNoPlaceholders(input.subject, input.message, { allowNumber: false });
     const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
     const email = await queueEmail(tx, ctx, { invoiceId, versionId: inv.currentVersionId, kind: "invoice", ...input, text: input.message });
     await tx.invoiceActivity.create({ data: { invoiceId, versionId: inv.currentVersionId, kind: "resent", actor: "member", actorId: ctx.member.id, data: { to: input.to, emailId: email.id } } });
@@ -666,7 +672,13 @@ export class InvoicesController {
       const dupe = await tx.outboundEmail.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
       if (dupe) return { ok: true, repeated: true };
       const inv = await this.lockInvoice(tx, ctx, id);
-      if (inv.status !== "issued") throw conflict("not_issued", "Reminders are for sent invoices.");
+      if (inv.status !== "issued" || !inv.currentVersionId) throw conflict("not_issued", "Reminders are for sent invoices.");
+      // Same rules as the "Overdue" chip (displayStatus): unpaid and past the due date.
+      const v = await tx.invoiceVersion.findUniqueOrThrow({ where: { id: inv.currentVersionId }, select: { total: true, dueDate: true } });
+      if ((v.total ?? 0) - (await this.netPaid(tx, id)) <= 0) throw conflict("paid", "This invoice is fully paid.");
+      const due = d2s(v.dueDate);
+      if (!due || due >= todayIn(ctx.workspace.timeZone)) throw conflict("not_overdue", "Reminders are for overdue invoices.");
+      assertNoPlaceholders(input.subject, input.message, { allowNumber: false });
       const email = await queueEmail(tx, ctx, { invoiceId: id, versionId: inv.currentVersionId, kind: "reminder", ...input, text: input.message });
       await tx.invoiceActivity.create({ data: { invoiceId: id, versionId: inv.currentVersionId, kind: "reminded", actor: "member", actorId: ctx.member.id, data: { to: input.to, emailId: email.id } } });
       await this.emit(tx, ctx, "reminded", id);

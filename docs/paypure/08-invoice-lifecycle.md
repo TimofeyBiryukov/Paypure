@@ -393,8 +393,10 @@ the delivery columns can be updated. The same table carries invites and password
   number, and the PDF is attached but not stored in `invoice_files`.
 - **Resend and reminders** attach the current frozen version's stored PDF. The PDF carries no
   payment state (Guide §5.13), so the reminder email body states the live balance
-  (`{{balance}}`, `{{paid}}`). A reminder is offered
-  when the invoice is overdue (and always from `⋯`).
+  (`{{balance}}`, `{{paid}}`). A reminder is offered only when the invoice is overdue (unpaid
+  and past its due date), both as the primary action and from `⋯`. The API enforces the same
+  rule (`409 paid` / `409 not_overdue`), and reminders and resends refuse unfilled
+  `{{variables}}` like a first send does.
 - **Correction email** includes `{{changes_summary}}` and says the new version replaces the
   earlier one.
 - **Sending to yourself** isn't special-cased: the To field is explicit, and "Send test to me" is

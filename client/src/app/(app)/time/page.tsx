@@ -11,7 +11,7 @@ import { ActionForm } from "@/components/toaster";
 import { Empty, MoneyList, PageHeader, Stat } from "@/components/ui";
 import { computeGaps, type EntryRow } from "@/lib/time";
 import type { Catalog } from "@/lib/types";
-import { api, getMe } from "@/server/api";
+import { api, requireMe } from "@/server/api";
 
 export const metadata = { title: "Time" };
 
@@ -20,7 +20,7 @@ type SP = Record<string, string | undefined>;
 /** Time (S2): see, fix and fill your time. The Maker's main screen. URL is state (Guide §6). */
 export default async function TimePage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const me = (await getMe())!;
+  const me = await requireMe();
   const tz = me.tz;
   const today = todayIn(tz);
   const view = sp.view === "day" ? "day" : sp.view === "list" ? "list" : "week";

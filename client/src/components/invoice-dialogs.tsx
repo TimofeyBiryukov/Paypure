@@ -3,6 +3,7 @@
 import { formatMoney, minorToDecimalString } from "@paypure/domain";
 import { useState } from "react";
 import { recordPayment, sendInvoice, voidInvoice } from "@/app/actions/invoices";
+import { newId } from "@/lib/id";
 import { Submit } from "./submit";
 import { ActionForm, FieldError } from "./toaster";
 import { CloseButton } from "./url-dialog";
@@ -26,9 +27,14 @@ export interface EmailPreview {
  * dialog opens, means a double submit sends once (08 §7.2).
  */
 export function SendForm({ invoiceId, clientId, preview, isFirst, changeSummary, today }: { invoiceId: string; clientId: string; preview: EmailPreview; isFirst: boolean; changeSummary?: string; today: string }) {
-  const [key] = useState(() => crypto.randomUUID());
-  const [testKey] = useState(() => crypto.randomUUID());
+  const [key] = useState(newId);
+  const [testKey] = useState(newId);
   const [to, setTo] = useState(preview.to.join(", "));
+  const [subject, setSubject] = useState(preview.subject);
+  const [message, setMessage] = useState(preview.message);
+  // Same rule as the API: only a first send or a correction may keep {{number}}, which is filled in on send.
+  const allowNumber = isFirst || preview.kind === "correction";
+  const unfilled = [...new Set([...(subject + message).matchAll(/\{\{\s*([a-z_]+)\s*\}\}/g)].map((m) => m[1]))].filter((k) => !(allowNumber && k === "number"));
   const label = preview.kind === "correction" ? "Send correction" : preview.kind === "reminder" ? "Send reminder" : "Send invoice";
   return (
     <ActionForm action={sendInvoice} closeDialog className="space-y-4">
@@ -81,14 +87,14 @@ export function SendForm({ invoiceId, clientId, preview, isFirst, changeSummary,
         <label className="label" htmlFor="send-subject">
           Subject
         </label>
-        <input id="send-subject" name="subject" className="input" defaultValue={preview.subject} required />
+        <input id="send-subject" name="subject" className="input" value={subject} onChange={(e) => setSubject(e.target.value)} required />
       </div>
       <div>
         <label className="label" htmlFor="send-message">
           Message
         </label>
-        <textarea id="send-message" name="message" className="textarea" rows={8} defaultValue={preview.message} required />
-        {preview.missing.length > 0 && <p className="error-text">Fill in: {preview.missing.map((m) => `{{${m}}}`).join(", ")}</p>}
+        <textarea id="send-message" name="message" className="textarea" rows={8} value={message} onChange={(e) => setMessage(e.target.value)} required />
+        {unfilled.length > 0 && <p className="error-text">Fill in: {unfilled.map((m) => `{{${m}}}`).join(", ")}</p>}
       </div>
       <p className="text-sm text-muted">
         Attached: {preview.attachment}
@@ -96,7 +102,7 @@ export function SendForm({ invoiceId, clientId, preview, isFirst, changeSummary,
       </p>
       <div className="flex gap-2 flex-wrap">
         {/* The primary action is the first submit button (Guide §7.2 rule 2) */}
-        <Submit name="kind" value={preview.kind} pendingText="Sending…" className="btn btn-primary btn-lg">
+        <Submit name="kind" value={preview.kind} pendingText="Sending…" className="btn btn-primary btn-lg" disabled={unfilled.length > 0} title={unfilled.length > 0 ? "Fill in the template variables first" : undefined}>
           {label}
         </Submit>
         {preview.kind !== "reminder" && (

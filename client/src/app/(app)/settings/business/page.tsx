@@ -4,7 +4,7 @@ import { addAccount, makeDefaultAccount, removeAccount, updateAccount, updateWor
 import { Field } from "@/components/settings-fields";
 import { Submit } from "@/components/submit";
 import { ActionForm } from "@/components/toaster";
-import { api, getMe } from "@/server/api";
+import { api, requireMe } from "@/server/api";
 
 export const metadata = { title: "Business" };
 
@@ -94,7 +94,7 @@ function AccountFields({ a, workspaceCurrency }: { a?: Account; workspaceCurrenc
 
 /** Settings · Business (S16): profile printed on invoices, and payment accounts (07 §8). */
 export default async function BusinessPage() {
-  const me = (await getMe())!;
+  const me = await requireMe();
   if (!me.isAdmin) redirect("/settings/profile");
   const { workspace: ws, accounts } = await api<WorkspaceSettings>("/v1/settings/workspace");
   const active = accounts.filter((a) => !a.archivedAt);

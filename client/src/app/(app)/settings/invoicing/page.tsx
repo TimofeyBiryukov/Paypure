@@ -4,7 +4,7 @@ import { addTax, removeTax, updateTemplate, updateWorkspace } from "@/app/action
 import { Field, timeZones } from "@/components/settings-fields";
 import { Submit } from "@/components/submit";
 import { ActionForm, FieldError } from "@/components/toaster";
-import { api, getMe } from "@/server/api";
+import { api, requireMe } from "@/server/api";
 
 export const metadata = { title: "Invoicing" };
 
@@ -35,7 +35,7 @@ const VARIABLES = ["number", "client_name", "total", "balance", "due_date", "lin
 
 /** Settings · Invoicing (S16): defaults, numbering (08 §6), taxes (07 §7), email templates. */
 export default async function InvoicingPage() {
-  const me = (await getMe())!;
+  const me = await requireMe();
   if (!me.isAdmin) redirect("/settings/profile");
   const { workspace: ws, taxes, templates, numbering, publicLinks } = await api<InvoicingSettings>("/v1/settings/workspace");
   return (

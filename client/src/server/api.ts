@@ -1,6 +1,7 @@
 import "server-only";
 import { isValidTimeZone } from "@paypure/domain";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { cache } from "react";
 
 /**
@@ -79,3 +80,13 @@ export const getMe = cache(async (): Promise<Me | null> => {
     throw e;
   }
 });
+
+/**
+ * For pages inside the app shell. The layout redirects signed-out visitors too, but pages render
+ * in parallel with it, so a page must not assume the member is there.
+ */
+export async function requireMe(): Promise<Me> {
+  const me = await getMe();
+  if (!me) redirect("/login");
+  return me;
+}
