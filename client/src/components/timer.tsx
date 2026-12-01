@@ -2,7 +2,7 @@
 
 import { formatDuration, formatTime, TIMER_LIMIT } from "@paypure/domain";
 import { Pause, Play, Plus, Square, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { startTimer, timerTransition, updateTimer } from "@/app/actions/timer";
 import type { ActionState } from "@/lib/action";
 import type { Catalog, TimerResult, TimerSnapshot, TimerUpdate } from "@/lib/types";
@@ -363,31 +363,7 @@ function RunningPopover({
         </button>
       </ActionForm>
 
-      <ActionForm action={updateTimer} onSuccess={onResult} showError={false}>
-        <input type="hidden" name="entryId" value={timer.id} />
-        <label className="label" htmlFor="timer-note">
-          Note
-        </label>
-        <textarea
-          id="timer-note"
-          name="note"
-          className="textarea"
-          defaultValue={timer.note}
-          rows={2}
-          placeholder="What are you working on? Markdown lists work."
-          // Autosave submits the form on blur; ⌘↵ submits via requestSubmit (Guide §7.1–7.2)
-          onBlur={(e) => {
-            if (e.currentTarget.value !== timer.note) e.currentTarget.form?.requestSubmit();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
-            else continueNoteList(e);
-          }}
-        />
-        <button type="submit" className="sr-only">
-          Save note
-        </button>
-      </ActionForm>
+      <TimerNote entryId={timer.id} note={timer.note} onResult={onResult} />
 
       {timer.task?.billingMode === "hourly" && (
         <ActionForm action={updateTimer} onSuccess={onResult} showError={false}>
@@ -443,3 +419,38 @@ function RunningPopover({
     </div>
   );
 }
+
+/**
+ * Memoised so the popover's 1 s tick doesn't re-render the textarea: React rewrites an
+ * uncontrolled textarea's defaultValue on every update, which makes the browser reset its
+ * editor and jump the caret while typing.
+ */
+const TimerNote = memo(function TimerNote({ entryId, note, onResult }: { entryId: string; note: string; onResult: (s: ActionState) => void }) {
+  return (
+    <ActionForm action={updateTimer} onSuccess={onResult} showError={false}>
+      <input type="hidden" name="entryId" value={entryId} />
+      <label className="label" htmlFor="timer-note">
+        Note
+      </label>
+      <textarea
+        id="timer-note"
+        name="note"
+        className="textarea"
+        defaultValue={note}
+        rows={2}
+        placeholder="What are you working on? Markdown lists work."
+        // Autosave submits the form on blur; ⌘↵ submits via requestSubmit (Guide §7.1–7.2)
+        onBlur={(e) => {
+          if (e.currentTarget.value !== note) e.currentTarget.form?.requestSubmit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+          else continueNoteList(e);
+        }}
+      />
+      <button type="submit" className="sr-only">
+        Save note
+      </button>
+    </ActionForm>
+  );
+});
